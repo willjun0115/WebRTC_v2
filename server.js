@@ -36,7 +36,7 @@ const rooms = new Map();
 const peers = new Map();
 // broadcaster 관리용 객체(맵) (key: roomid, value: { broadcasters: {}, activeBroadcasters: {} ,allpeers: {}} )
 var listOfBroadcasts = {};
-const AVAILABLE_BROADCASTING_NUMBER = 8; // 각 중계자가 감당할 수 있는 최대 시청자 수
+const AVAILABLE_BROADCASTING_NUMBER = 30; // 각 중계자가 감당할 수 있는 최대 시청자 수
 // 디버깅용 시퀀스 넘버
 let seq = 0;
 
@@ -206,7 +206,16 @@ io.on('connection', socket => {
 
             // new-parent 전송 (root면 자기 자신이므로 전송 안 함)
             console.log('id: ', myid, 'Parent id:', peer.parentid);
-            if (myid != peer.parentid) socket.emit('new-parent', peer.parentid);
+            // if (myid != peer.parentid) socket.emit('new-parent', peer.parentid);
+            // <SJ> 2026.06.01.
+            if (myid != peer.parentid) {
+                socket.emit('new-parent', peer.parentid);
+                const parentPeer = peers.get(peer.parentid);
+                if (parentPeer && parentPeer.socket) {
+                    parentPeer.socket.emit('new-child', myid); // 부모에게 Offer 생성 지시
+                }
+            }
+            
             // 디버깅 로그
             console.log(`[room:${room}] Tree size by broadcast`, peers.size);
 
@@ -275,7 +284,15 @@ io.on('connection', socket => {
 
             // new-parent 전송
             console.log('id: ', myid, 'new Parent setid:', peer.parentid);
-            if (myid != peer.parentid) socket.emit('new-parent', peer.parentid);
+            // if (myid != peer.parentid) socket.emit('new-parent', peer.parentid);
+            // <SJ> 2026.06.01.
+            if (myid != peer.parentid) {
+                socket.emit('new-parent', peer.parentid);
+                const parentPeer = peers.get(peer.parentid);
+                if (parentPeer && parentPeer.socket) {
+                    parentPeer.socket.emit('new-child', myid);
+                }
+            }
 
             // 디버깅 로그
             console.log(`[room:${room}] Tree size by redial`, peers.size);

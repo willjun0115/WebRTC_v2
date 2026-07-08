@@ -10,10 +10,10 @@
     8) 비트레이트 제한(SDP b=AS 삽입 / sender.setParameters)
 
 */
+
 import React, { use, useCallback, useEffect, useRef, useState } from 'react';
 // import logo from './logo.svg';
 import './App.css';
-
 import { io, Socket } from 'socket.io-client';
 import Video from './component/remoteVideo';
 
@@ -22,7 +22,6 @@ export interface WebRTCUser {
     socket: Socket;
     stream: MediaStream;
 }
-
 
 type BitrateLevel = 'min' | 'medium' | 'max';
 const BitrateConfig: Record<BitrateLevel, number> = {
@@ -51,9 +50,9 @@ const displayMediaOptions = {
 
 const constraints = { // <DG> 해상도 및 프레임레이트 제약 설정 프리셋
     video: {
-        width: { ideal: 1920, max: 1920 }, // max를 1920으로 수정
-        height: { ideal: 1080, max: 1080 }, // max를 720에서 1080으로 수정
-        frameRate: { ideal: 60, max: 60 },
+        width: { ideal: 1280, max: 1920 }, // max를 1920으로 수정
+        height: { ideal: 720, max: 1080 }, // max를 720에서 1080으로 수정
+        frameRate: { ideal: 30, max: 60 },
     },
     audio: true
 };
@@ -62,8 +61,7 @@ const constraints = { // <DG> 해상도 및 프레임레이트 제약 설정 프
 // const MODE: string = '1_TO_N'; // '1_TO_N' or 'MESH'
 
 // 소켓 인스턴스를 컴포넌트 외부에서 한 번만 생성하여 재렌더링 시 재생성을 방지?
-export const SIGNALING_SERVER_URL = `https://192.168.219.103:8000`;
-
+export const SIGNALING_SERVER_URL = `https://192.168.1.62:8000`
 
 // const socket = io(`https://192.168.0.8:8000`, { autoConnect: false });
 const pcConfig: RTCConfiguration = {
@@ -113,8 +111,6 @@ function App() {
 
     const hasStreamChangedRef = useRef<boolean>(false);
     const pcTypesRef = useRef<Record<string, string>>({});
-    // 2026-04-20 codec 정책 관리용 Ref (default, vp8, h264)
-    const myCodecPolicyRef = useRef<'default' | 'vp8' | 'h264'>('default');
 
     // 사용자 상태(React state)
     const [users, setUsers] = useState<WebRTCUser[]>([]);
@@ -306,72 +302,83 @@ function App() {
             setMyid(id);
             console.log('My ID set to state:', myidRef.current);
         });
-        // 2026-04-20 서버에서 codec 정책 수신 처리 추가
-        socketRef.current.on('codec-policy', (policy: 'default' | 'vp8' | 'h264') => {
-            myCodecPolicyRef.current = policy;
-            console.log('[Peer] My codec policy:', policy);
-        });
-
         socketRef.current.on('new-parent', async (parentid: string) => {
             console.log('[Peer] my Parent in room:', parentid);
-            // <DG> 중복된 연결 생성 방지 로직 추가
-            if (pcsRef.current[parentid]) {
-                console.warn(`[Peer] Connection to ${parentid} already exists. Skipping duplicate existing-peers event.`);
-                return; // for문 건너뛰어 다음 peerid로 이동하여 중복된 연결 생성 방지
-            }
-            // 2026-04-20 codec 정책 전달 추가
-            // 트리구조이기 때문에 recvonly 연결 생성
-            const pc = createPeerConnection(parentid, 'recvonly', myCodecPolicyRef.current);
-            // Store the peer connection in the ref
-            pcsRef.current[parentid] = pc;
+            // <SJ> 2026.06.01. 주석 처리
+            // // <DG> 중복된 연결 생성 방지 로직 추가
+            // if (pcsRef.current[parentid]) {
+            //     console.warn(`[Peer] Connection to ${parentid} already exists. Skipping duplicate existing-peers event.`);
+            //     return; // for문 건너뛰어 다음 peerid로 이동하여 중복된 연결 생성 방지
+            // }
 
-            // 보내기 전 Bit rate 설정
-            // setVideoBitrate(peerid, BitrateConfig.min)
+            // // 트리구조이기 때문에 recvonly 연결 생성
+            // const pc = createPeerConnection(parentid, 'recvonly');
+            // // Store the peer connection in the ref
+            // pcsRef.current[parentid] = pc;
 
-            const offer = await pc.createOffer();
-            /*const newSdp = setMaxBandwidth(offer.sdp || '', 'video', BITRATE);*/
-            //await pc.setLocalDescription(newSdp ? { type: offer.type, sdp: newSdp } : offer);
-            await pc.setLocalDescription(offer); // 조작없는 순정 offer를 세팅
-            //socketRef.current?.emit('offer', { to: parentid, data: newSdp ? { type: offer.type, sdp: newSdp } : offer });
-            socketRef.current?.emit('offer', { to: parentid, data: offer });
+            // // 보내기 전 Bit rate 설정
+            // // setVideoBitrate(peerid, BitrateConfig.min)
+
+            // const offer = await pc.createOffer();
+            // /*const newSdp = setMaxBandwidth(offer.sdp || '', 'video', BITRATE);*/
+            // //await pc.setLocalDescription(newSdp ? { type: offer.type, sdp: newSdp } : offer);
+            // await pc.setLocalDescription(offer); // 조작없는 순정 offer를 세팅
+            // //socketRef.current?.emit('offer', { to: parentid, data: newSdp ? { type: offer.type, sdp: newSdp } : offer });
+            // socketRef.current?.emit('offer', { to: parentid, data: offer });
         });
 
-        // 2026-04-20 offer 수신 처리 시 codec 정책 적용 추가
-        // 부모는 자식에게 보내는 쪽이므로, 자식이 원하는 codec policy를 따라야 함.
-        socketRef.current.on(
-            'offer',
-            async ({
-                from,
-                data,
-                codecPolicy = 'default'
-            }: {
-                from: string,
-                data: any,
-                codecPolicy?: 'default' | 'vp8' | 'h264'
-            }) => {
-                console.log(`[Peer] Received offer from ${from}`, data, 'codecPolicy=', codecPolicy);
+        // <SJ> 2026.06.01.
+        socketRef.current.on('new-child', async (childId: string) => {
+            console.log('[Peer] New child connected:', childId);
+            if (pcsRef.current[childId]) {
+                console.warn(`[Peer] Connection to ${childId} already exists.`);
+                return;
+            }
 
-                pcsRef.current[from] = createPeerConnection(from, 'sendonly', codecPolicy);
-                const pc = pcsRef.current[from];
-                // 보내기 전 Bit rate 설정
-                // setVideoBitrate(from, BitrateConfig.min)
+            // 부모는 데이터를 보내야 하므로 'sendonly'로 PC 생성
+            const pc = createPeerConnection(childId, 'sendonly');
+            pcsRef.current[childId] = pc;
 
-                await pc.setRemoteDescription(new RTCSessionDescription(data));
-                // RemoteDescription 설정 직후 대기열 처리!! <DG>
-                await flushPendingCandidates(from);
-                const answer = await pc.createAnswer();
+            const offer = await pc.createOffer();
+            let finalSdp: any = offer;
 
-                let finalSdp: any = answer;
-                if (isRootRef.current) {
-                    // 내가 방장이면 높은 비트레이트를 SDP에 강제로 삽입
-                    const newSdp = setMaxBandwidth(answer.sdp || '', 'video', BITRATE);
-                    finalSdp = newSdp ? { type: answer.type, sdp: newSdp } : answer;
-                }
+            // 방장 대역폭 설정 유지
+            if (isRootRef.current) {
+                const newSdp = setMaxBandwidth(offer.sdp || '', 'video', BITRATE);
+                finalSdp = newSdp ? { type: offer.type, sdp: newSdp } : offer;
+            }
 
-                await pc.setLocalDescription(finalSdp);
-                socketRef.current?.emit('answer', { to: from, data: finalSdp });
-                // console.log(`[Peer] Sent Answer to ${from}`, finalSdp);
-            });
+            await pc.setLocalDescription(finalSdp);
+            socketRef.current?.emit('offer', { to: childId, data: finalSdp });
+        });
+
+
+        socketRef.current.on('offer', async ({ from, data }: { from: string, data: any }) => {
+            console.log(`[Peer] Received offer from ${from}`, data);
+
+            // 트리구조이기 때문에 sendonly 연결 생성
+            pcsRef.current[from] = createPeerConnection(from, 'recvonly'); // <SJ> 2026.06.01. recvonly로 변경
+            const pc = pcsRef.current[from];
+            // 보내기 전 Bit rate 설정
+            // setVideoBitrate(from, BitrateConfig.min)
+
+            await pc.setRemoteDescription(new RTCSessionDescription(data));
+            // RemoteDescription 설정 직후 대기열 처리!! <DG>
+            await flushPendingCandidates(from);
+            const answer = await pc.createAnswer();
+
+            let finalSdp: any = answer;
+            // <SJ> 2026.06.01. 주석 처리
+            // if (isRootRef.current) {
+            //     // 내가 방장이면 높은 비트레이트를 SDP에 강제로 삽입
+            //     const newSdp = setMaxBandwidth(answer.sdp || '', 'video', BITRATE);
+            //     finalSdp = newSdp ? { type: answer.type, sdp: newSdp } : answer;
+            // }
+
+            await pc.setLocalDescription(finalSdp);
+            socketRef.current?.emit('answer', { to: from, data: finalSdp });
+            // console.log(`[Peer] Sent Answer to ${from}`, finalSdp);
+        });
 
         socketRef.current.on('answer', async ({ from, data }: { from: string, data: any }) => {
             const pc = pcsRef.current[from];
@@ -531,57 +538,9 @@ function App() {
 
     }, []);
 
-    // 2026-04-20 codec 정책 관리용 타입 정의
-    type RTCRtpCodecCapabilityLite = {
-        mimeType: string;
-        clockRate?: number;
-        channels?: number;
-        sdpFmtpLine?: string;
-    };
-
-    // 2026-04-20 codec helper
-    const applyVideoCodecPreference = (
-        transceiver: RTCRtpTransceiver,
-        codecPolicy: 'default' | 'vp8' | 'h264'
-    ) => {
-        if (!transceiver || !('setCodecPreferences' in transceiver)) return;
-        if (codecPolicy === 'default') return;
-
-        const capabilities = RTCRtpReceiver.getCapabilities('video');
-        if (!capabilities?.codecs) return;
-
-        const codecs = capabilities.codecs as RTCRtpCodecCapabilityLite[];
-        let preferredCodecs: RTCRtpCodecCapabilityLite[] = [];
-
-        if (codecPolicy === 'vp8') {
-            preferredCodecs = codecs.filter(c => c.mimeType === 'video/VP8');
-        } else if (codecPolicy === 'h264') {
-            preferredCodecs = codecs.filter(c => c.mimeType === 'video/H264');
-        }
-
-        if (preferredCodecs.length === 0) {
-            console.warn(`[Peer] No codec found for policy=${codecPolicy}`);
-            return;
-        }
-
-        try {
-            (transceiver as RTCRtpTransceiver & {
-                setCodecPreferences: (codecs: RTCRtpCodecCapabilityLite[]) => void;
-            }).setCodecPreferences(preferredCodecs);
-
-            console.log(`[Peer] Codec preference set: ${codecPolicy}`);
-        } catch (e) {
-            console.error(`[Peer] setCodecPreferences failed for ${codecPolicy}`, e);
-        }
-    };
-    // 2026-04-20 codec helper - renegotiateSamePc에서 사용
     // useCallback을 사용하여 createPeerConnection 함수를 메모이제이션
     // peerId - parameter; 나와 연결될 피어, RTCPeerConnection - return type
-    const createPeerConnection = useCallback((
-        peerId: string,
-        type: string,
-        codecPolicy: 'default' | 'vp8' | 'h264' = 'default'
-    ): RTCPeerConnection => {
+    const createPeerConnection = useCallback((peerId: string, type: string): RTCPeerConnection => {
 
 
         console.log(`[Peer] createPeerConnection ${peerId}`);
@@ -589,16 +548,29 @@ function App() {
         pcTypesRef.current[peerId] = type;
         const pc = new RTCPeerConnection(pcConfig);
         // const pc = new RTCPeerConnection(config);
-        // 2026-04-20 codec 정책 적용 추가
         if (type === 'recvonly') {
-            console.log(`[Peer] Setting up recvonly connection. codecPolicy=${codecPolicy}`);
+            console.log(`[Peer] Setting up recvonly connection `);
             const videoTransceiver = pc.addTransceiver('video', { direction: 'recvonly' });
             pc.addTransceiver('audio', { direction: 'recvonly' });
 
-            applyVideoCodecPreference(videoTransceiver, codecPolicy);
+            // [추가됨] 자식(수신처)이 Offer를 던질 때도 H.264를 1순위로 만들어야 함!
+            // if (videoTransceiver && 'setCodecPreferences' in videoTransceiver) {
+            //     const capabilities = RTCRtpReceiver.getCapabilities('video');
+            //     if (capabilities && capabilities.codecs) {
+            //         const h264Codecs = capabilities.codecs.filter(c => c.mimeType === 'video/H264');
+            //         if (h264Codecs.length > 0) {
+            //             try {
+            //                 videoTransceiver.setCodecPreferences(h264Codecs);
+            //                 console.log(`[Peer] H.264 preference set for recvonly connection`);
+            //             } catch (e) {
+            //                 console.error('H264 preference failed for recvonly', e);
+            //             }
+            //         }
+            //     }
+            // }
         }
         else {
-            /* <DG> 기존 코드 주석 처리함. 2026.01.29.
+            /* <DG> 기존 코드 주석 처리함. 2026.01.29. */
             if (localStreamRef.current !== null) {
                 console.log('[Peer] Add local stream to peer connection');
                 localStreamRef.current.getTracks().forEach(track => {
@@ -606,32 +578,44 @@ function App() {
                     // (내 스트림이 아닌 전달할 Stream을 담으면 됨)
                     pc.addTrack(track, localStreamRef.current!);
                 });
-            */
 
-            if (localStreamRef.current !== null) {
-                console.log('[Peer] Add local stream to peer connection');
-                localStreamRef.current.getTracks().forEach(track => {
-                    // pc.addTrack은 RTCRtpSender를 반환합니다.
-                    const sender = pc.addTrack(track, localStreamRef.current!);
 
-                    // 비디오 트랙인 경우 처리
-                    if (track.kind === 'video') {
-                        // [1] 원본 방장(Root)일 때만 해상도 절대 방어 옵션 부여 (릴레이 노드는 우회)
-                        if (isRootRef.current) {
-                            const parameters = sender.getParameters();
-                            parameters.degradationPreference = 'maintain-resolution';
-                            sender.setParameters(parameters)
-                                .then(() => console.log(`[Peer] ${peerId} degradationPreference set to maintain-resolution`))
-                                .catch(e => console.warn(`[Peer] Failed to set degradationPreference for ${peerId}`, e));
-                        }
+                // if (localStreamRef.current !== null) {
+                //     console.log('[Peer] Add local stream to peer connection');
+                //     localStreamRef.current.getTracks().forEach(track => {
+                //         // pc.addTrack은 RTCRtpSender를 반환합니다.
+                //         const sender = pc.addTrack(track, localStreamRef.current!);
 
-                        // [2] 하드웨어 가속기(HW Encoder)를 무조건 깨우도록 H.264 코덱 강제 적용
-                        const transceiver = pc.getTransceivers().find(t => t.sender === sender);
-                        if (transceiver) {
-                            applyVideoCodecPreference(transceiver, codecPolicy);
-                        }
-                    }
-                });
+                //         // 비디오 트랙인 경우 처리
+                //         if (track.kind === 'video') {
+                //             // [1] 원본 방장(Root)일 때만 해상도 절대 방어 옵션 부여 (릴레이 노드는 우회)
+                //             if (isRootRef.current) {
+                //                 const parameters = sender.getParameters();
+                //                 parameters.degradationPreference = 'maintain-resolution';
+                //                 sender.setParameters(parameters)
+                //                     .then(() => console.log(`[Peer] ${peerId} degradationPreference set to maintain-resolution`))
+                //                     .catch(e => console.warn(`[Peer] Failed to set degradationPreference for ${peerId}`, e));
+                //             }
+
+                //             // [2] 하드웨어 가속기(HW Encoder)를 무조건 깨우도록 H.264 코덱 강제 적용
+                //             const transceiver = pc.getTransceivers().find(t => t.sender === sender);
+                //             if (transceiver && 'setCodecPreferences' in transceiver) {
+                //                 const capabilities = RTCRtpReceiver.getCapabilities('video');
+                //                 if (capabilities && capabilities.codecs) {
+                //                     // 컴퓨터가 지원하는 코덱 리스트 중에서 H.264만 뽑아냅니다.
+                //                     const h264Codecs = capabilities.codecs.filter(c => c.mimeType === 'video/H264');
+                //                     if (h264Codecs.length > 0) {
+                //                         try {
+                //                             transceiver.setCodecPreferences(h264Codecs); // H.264 최우선 협상
+                //                             console.log(`[Peer] H.264 Hardware Encoder preference set for ${peerId}`);
+                //                         } catch (e) {
+                //                             console.error('H264 preference failed', e);
+                //                         }
+                //                     }
+                //                 }
+                //             }
+                //         }
+                //     });
             } else {
                 console.error('Local media stream is null');
             }
